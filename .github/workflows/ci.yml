@@ -88,8 +88,25 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     name: browser tests (ui + a11y)
+    outputs:
+      capture: ${{ steps.cover-inputs.outputs.capture }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check project cover inputs
+        id: cover-inputs
+        env:
+          COVER_BASE: ${{ github.event.before }}
+        run: |
+          capture=true
+          if [ "$GITHUB_EVENT_NAME" = push ] &&
+               [ -n "$COVER_BASE" ] &&
+               git cat-file -e "$COVER_BASE^{commit}" 2>/dev/null &&
+               git diff --quiet "$COVER_BASE" HEAD -- web src scripts/screenshots.mjs; then
+            capture=false
+          fi
+          echo "capture=$capture" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -126,9 +143,11 @@ jobs:
           exit "$status"
 
       - name: Capture project cover
+        if: steps.cover-inputs.outputs.capture == 'true'
         run: npm run screenshots
 
       - name: Retain generated project cover
+        if: steps.cover-inputs.outputs.capture == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: project-cover
@@ -186,7 +205,7 @@ jobs:
 
   publish-cover:
     name: Publish project cover
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.browser.outputs.capture == 'true' }}
     needs: [test, browser, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
